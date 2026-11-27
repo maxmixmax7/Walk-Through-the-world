@@ -1,0 +1,6 @@
+{
+  "name": "Walk Through The World",
+  "description": "Open-world 3D urban driving, drifting, and on-foot city exploration game featuring the BMW M5 CS, dynamic rain and fog, custom garage upgrades, dealerships, quests, and character customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
