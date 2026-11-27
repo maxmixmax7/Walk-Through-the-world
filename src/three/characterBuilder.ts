@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CharacterConfig } from '../types/game';
+import { ProceduralTextureSet } from './textures';
 
 export interface BuiltCharacter {
   root: THREE.Group;
@@ -14,7 +15,8 @@ export interface BuiltCharacter {
 
 export function buildCharacter(
   config: CharacterConfig,
-  contactShadowMap: THREE.Texture,
+  textures: ProceduralTextureSet,
+  irisHex = '#2563eb',
 ): BuiltCharacter {
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
@@ -23,47 +25,59 @@ export function buildCharacter(
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
+  const skinColor = new THREE.Color(config.skinTone);
   const skinMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(config.skinTone),
-    roughness: 0.68,
+    color: skinColor,
+    roughness: 0.65,
+    metalness: 0.04,
+  });
+  const faceTex = textures.createFaceTexture(config.skinTone, irisHex);
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: faceTex,
+    roughness: 0.62,
     metalness: 0.04,
   });
   const jacketMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(config.jacketColor),
+    map: textures.fabricMap,
     roughness: config.jacketStyle === 'leather' ? 0.34 : config.jacketStyle === 'racing' ? 0.28 : 0.78,
-    metalness: config.jacketStyle === 'leather' ? 0.18 : 0.05,
+    metalness: config.jacketStyle === 'leather' ? 0.16 : 0.05,
   });
   const pantsMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(config.pantsColor),
-    roughness: 0.82,
+    map: textures.fabricMap,
+    roughness: 0.84,
     metalness: 0.04,
   });
   const shoeMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(config.shoeColor),
-    roughness: 0.55,
+    roughness: 0.5,
     metalness: 0.08,
   });
-  const headMat = new THREE.MeshStandardMaterial({
+  const hairMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(config.headwearColor),
+    map: textures.hairMap,
     roughness: config.headwear === 'helmet' ? 0.18 : 0.72,
-    metalness: config.headwear === 'helmet' ? 0.45 : 0.05,
+    metalness: config.headwear === 'helmet' ? 0.45 : 0.06,
   });
   const visorMat = new THREE.MeshPhysicalMaterial({
     color: config.eyewear === 'visor' ? 0x0ea5e9 : 0x090d16,
     roughness: 0.1,
     metalness: 0.75,
     clearcoat: 1.0,
+    transparent: true,
+    opacity: config.eyewear === 'visor' ? 0.82 : 0.88,
   });
   const shadowMat = new THREE.MeshBasicMaterial({
-    map: contactShadowMap,
+    map: textures.contactShadowMap,
     transparent: true,
     opacity: 0.52,
     depthWrite: false,
   });
-  materials.push(skinMat, jacketMat, pantsMat, shoeMat, headMat, visorMat, shadowMat);
+  materials.push(skinMat, faceMat, jacketMat, pantsMat, shoeMat, hairMat, visorMat, shadowMat);
 
   // Contact shadow
-  const shadowGeo = new THREE.PlaneGeometry(0.9, 0.9);
+  const shadowGeo = new THREE.PlaneGeometry(0.92, 0.92);
   shadowGeo.rotateX(-Math.PI / 2);
   geometries.push(shadowGeo);
   const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
@@ -78,7 +92,6 @@ export function buildCharacter(
   torso.castShadow = true;
   bodyGroup.add(torso);
 
-  // Jacket collar / racing stripe accent
   const accentMat = new THREE.MeshStandardMaterial({
     color: config.jacketStyle === 'racing' ? 0xf59e0b : 0x0f172a,
     roughness: 0.45,
@@ -90,7 +103,6 @@ export function buildCharacter(
   collar.position.set(0, 1.42, 0.01);
   bodyGroup.add(collar);
 
-  // Optional Backpack
   if (config.hasBackpack) {
     const packGeo = new THREE.BoxGeometry(0.36, 0.44, 0.16);
     geometries.push(packGeo);
@@ -100,40 +112,69 @@ export function buildCharacter(
     bodyGroup.add(pack);
   }
 
-  // 2. Head & Headwear (y: 1.46 .. 1.76)
+  // 2. Textured Head + Facial Features (+Z front face uses faceMat, sides/back/top/bottom use skinMat)
   const headGeo = new THREE.BoxGeometry(0.24, 0.26, 0.24);
   geometries.push(headGeo);
-  const head = new THREE.Mesh(headGeo, skinMat);
+  const headMaterials = [skinMat, skinMat, skinMat, skinMat, faceMat, skinMat];
+  const head = new THREE.Mesh(headGeo, headMaterials);
   head.position.set(0, 1.58, 0);
   head.castShadow = true;
   bodyGroup.add(head);
 
+  // Subtle 3D Nose & Ears for silhouette realism
+  const noseGeo = new THREE.BoxGeometry(0.036, 0.055, 0.035);
+  const earGeo = new THREE.BoxGeometry(0.03, 0.075, 0.045);
+  geometries.push(noseGeo, earGeo);
+  const nose = new THREE.Mesh(noseGeo, skinMat);
+  nose.position.set(0, 1.57, 0.128);
+  const leftEar = new THREE.Mesh(earGeo, skinMat);
+  leftEar.position.set(-0.13, 1.58, -0.01);
+  const rightEar = new THREE.Mesh(earGeo, skinMat);
+  rightEar.position.set(0.13, 1.58, -0.01);
+  bodyGroup.add(nose, leftEar, rightEar);
+
+  // Layered Hair & Headwear
   if (config.headwear === 'fade') {
-    const hairGeo = new THREE.BoxGeometry(0.255, 0.09, 0.255);
-    geometries.push(hairGeo);
-    const hair = new THREE.Mesh(hairGeo, headMat);
-    hair.position.set(0, 1.72, -0.005);
-    bodyGroup.add(hair);
+    const hairTopGeo = new THREE.BoxGeometry(0.258, 0.085, 0.258);
+    const hairBackGeo = new THREE.BoxGeometry(0.255, 0.17, 0.08);
+    const sideBurnGeo = new THREE.BoxGeometry(0.025, 0.11, 0.12);
+    const hairFrontLockGeo = new THREE.BoxGeometry(0.22, 0.045, 0.06);
+    geometries.push(hairTopGeo, hairBackGeo, sideBurnGeo, hairFrontLockGeo);
+
+    const hairTop = new THREE.Mesh(hairTopGeo, hairMat);
+    hairTop.position.set(0, 1.72, -0.005);
+    const hairBack = new THREE.Mesh(hairBackGeo, hairMat);
+    hairBack.position.set(0, 1.62, -0.1);
+    const sbL = new THREE.Mesh(sideBurnGeo, hairMat);
+    sbL.position.set(-0.12, 1.65, -0.03);
+    const sbR = new THREE.Mesh(sideBurnGeo, hairMat);
+    sbR.position.set(0.12, 1.65, -0.03);
+    const frontLock = new THREE.Mesh(hairFrontLockGeo, hairMat);
+    frontLock.position.set(0, 1.7, 0.11);
+    bodyGroup.add(hairTop, hairBack, sbL, sbR, frontLock);
   } else if (config.headwear === 'cap') {
-    const capGeo = new THREE.BoxGeometry(0.26, 0.1, 0.26);
+    const capGeo = new THREE.BoxGeometry(0.265, 0.1, 0.265);
     const brimGeo = new THREE.BoxGeometry(0.24, 0.03, 0.16);
-    geometries.push(capGeo, brimGeo);
-    const cap = new THREE.Mesh(capGeo, headMat);
+    const hairBackGeo = new THREE.BoxGeometry(0.25, 0.12, 0.08);
+    geometries.push(capGeo, brimGeo, hairBackGeo);
+    const cap = new THREE.Mesh(capGeo, hairMat);
     cap.position.set(0, 1.72, 0);
-    const brim = new THREE.Mesh(brimGeo, headMat);
+    const brim = new THREE.Mesh(brimGeo, hairMat);
     brim.position.set(0, 1.67, 0.17);
-    bodyGroup.add(cap, brim);
+    const hairBack = new THREE.Mesh(hairBackGeo, hairMat);
+    hairBack.position.set(0, 1.6, -0.1);
+    bodyGroup.add(cap, brim, hairBack);
   } else if (config.headwear === 'beanie') {
-    const beanieGeo = new THREE.CylinderGeometry(0.125, 0.14, 0.16, 12);
+    const beanieGeo = new THREE.CylinderGeometry(0.125, 0.145, 0.16, 12);
     geometries.push(beanieGeo);
-    const beanie = new THREE.Mesh(beanieGeo, headMat);
+    const beanie = new THREE.Mesh(beanieGeo, hairMat);
     beanie.position.set(0, 1.74, 0);
     bodyGroup.add(beanie);
   } else if (config.headwear === 'helmet') {
     const helmetGeo = new THREE.BoxGeometry(0.3, 0.31, 0.31);
     const shieldGeo = new THREE.BoxGeometry(0.27, 0.12, 0.06);
     geometries.push(helmetGeo, shieldGeo);
-    const helmet = new THREE.Mesh(helmetGeo, headMat);
+    const helmet = new THREE.Mesh(helmetGeo, hairMat);
     helmet.position.set(0, 1.6, 0);
     const shield = new THREE.Mesh(shieldGeo, visorMat);
     shield.position.set(0, 1.6, 0.15);
@@ -142,10 +183,10 @@ export function buildCharacter(
 
   // Eyewear (when not wearing full helmet)
   if (config.headwear !== 'helmet' && config.eyewear !== 'none') {
-    const eyeGeo = new THREE.BoxGeometry(0.23, config.eyewear === 'visor' ? 0.08 : 0.055, 0.05);
+    const eyeGeo = new THREE.BoxGeometry(0.23, config.eyewear === 'visor' ? 0.075 : 0.05, 0.04);
     geometries.push(eyeGeo);
     const eyewear = new THREE.Mesh(eyeGeo, visorMat);
-    eyewear.position.set(0, 1.61, 0.12);
+    eyewear.position.set(0, 1.605, 0.128);
     bodyGroup.add(eyewear);
   }
 
@@ -171,7 +212,7 @@ export function buildCharacter(
   const leftArmPivot = makeArm(-1);
   const rightArmPivot = makeArm(1);
 
-  // 4. Articulated Legs + Shoes (Pivot at hip y = 0.84, soles sit at y = 0)
+  // 4. Articulated Legs + Shoes
   const makeLeg = (side: -1 | 1) => {
     const pivot = new THREE.Group();
     pivot.position.set(side * 0.125, 0.84, 0);
@@ -205,7 +246,6 @@ export function buildCharacter(
     }
 
     if (speed < 0.25) {
-      // Subtle idle breathing
       leftLegPivot.rotation.x *= 0.82;
       rightLegPivot.rotation.x *= 0.82;
       leftArmPivot.rotation.x *= 0.82;
@@ -234,6 +274,7 @@ export function buildCharacter(
     rightLegPivot,
     animateStride,
     dispose: () => {
+      faceTex.dispose();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
     },

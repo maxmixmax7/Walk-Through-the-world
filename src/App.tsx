@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BankTransaction,
   CarModelId,
   CarUpgrades,
   CharacterConfig,
   HudSnapshot,
+  MusicStationId,
   OwnedCar,
+  PhoneMessage,
   PlayerSaveData,
   QuestDefinition,
   TransmissionMode,
@@ -13,6 +16,9 @@ import {
 } from './types/game';
 import {
   CAR_CATALOG,
+  FoodMenuItem,
+  INITIAL_PHONE_MESSAGES,
+  MUSIC_STATIONS,
   computeCarStats,
   createDefaultUpgrades,
   createInitialSaveData,
@@ -21,10 +27,12 @@ import { SoundEngine } from './audio/soundEngine';
 import { GameEngine } from './engine/GameEngine';
 import { TitleScreen } from './components/TitleScreen';
 import { GameHUD } from './components/GameHUD';
-import { GarageModal } from './components/GarageModal';
+import { GarageModal, ShowcaseFocus } from './components/GarageModal';
 import { CharacterModal } from './components/CharacterModal';
 import { QuestsModal } from './components/QuestsModal';
 import { PauseModal } from './components/PauseModal';
+import { PhoneModal } from './components/PhoneModal';
+import { ServiceModal } from './components/ServiceModal';
 
 const SAVE_KEY = 'walk_through_the_world_save_v1';
 
@@ -34,16 +42,23 @@ function loadSaveData(): PlayerSaveData {
     if (!raw) return createInitialSaveData();
     const parsed = JSON.parse(raw) as Partial<PlayerSaveData>;
     const fallback = createInitialSaveData();
+    const ownedCars =
+      Array.isArray(parsed.ownedCars) && parsed.ownedCars.length > 0
+        ? parsed.ownedCars.map((c) => ({
+            ...c,
+            upgrades: { ...createDefaultUpgrades(c.modelId), ...(c.upgrades ?? {}) },
+          }))
+        : fallback.ownedCars;
+
     return {
       ...fallback,
       ...parsed,
       character: { ...fallback.character, ...(parsed.character ?? {}) },
-      ownedCars:
-        Array.isArray(parsed.ownedCars) && parsed.ownedCars.length > 0
-          ? parsed.ownedCars
-          : fallback.ownedCars,
+      ownedCars,
       transmissionMode: parsed.transmissionMode ?? fallback.transmissionMode,
       musicEnabled: parsed.musicEnabled ?? fallback.musicEnabled,
+      musicStation: parsed.musicStation ?? fallback.musicStation,
+      bassBoost: parsed.bassBoost ?? fallback.bassBoost,
       sfxEnabled: parsed.sfxEnabled ?? fallback.sfxEnabled,
     };
   } catch {
@@ -51,7 +66,16 @@ function loadSaveData(): PlayerSaveData {
   }
 }
 
-type ActiveModal = null | 'garage' | 'dealership' | 'character' | 'quests' | 'pause';
+type ActiveModal =
+  | null
+  | 'garage'
+  | 'dealership'
+  | 'character'
+  | 'quests'
+  | 'pause'
+  | 'phone'
+  | 'restaurant'
+  | 'fuel';
 
 const INITIAL_HUD: HudSnapshot = {
   mode: 'driving',
@@ -61,19 +85,25 @@ const INITIAL_HUD: HudSnapshot = {
   transmissionMode: 'auto',
   revLimiter: false,
   nitro: 100,
+  fuel: 92,
+  outOfFuel: false,
+  jerryCans: 1,
   isDrifting: false,
   driftAngleDeg: 0,
   driftComboScore: 0,
   driftMultiplier: 1,
   headlightsOn: true,
-  weather: 'rainstorm',
+  weather: 'sunny_morning',
   cameraMode: 'chase',
+  walkingCameraMode: 'third_person',
   playerX: -3,
+  playerY: 0,
   playerZ: 18,
   playerYaw: Math.PI,
   carX: 0,
   carZ: 18,
   carYaw: Math.PI,
+  cityName: 'Veridia City',
   districtName: 'Downtown Financial Core',
   nearestInteractable: null,
   canEnterCar: false,
@@ -81,6 +111,35 @@ const INITIAL_HUD: HudSnapshot = {
   radarBlips: [],
   toastMessage: null,
   stamina: 100,
+  playerHealth: 100,
+  hunger: 92,
+  thirst: 88,
+  playerHurtFlash: false,
+  arrestProgress: 0,
+  detachedPartsCount: 0,
+  isPeekingRoof: false,
+  onRooftop: false,
+  inGameClock: '08:45 AM',
+  inGameDay: 1,
+  wantedStars: 0,
+  wantedEvadePct: 0,
+  insideBuilding: null,
+  npcDialogue: null,
+  isAirborne: false,
+  vehicleHealth: 100,
+  activeWeapon: 'unarmed',
+  canHijackLabel: null,
+  isDrivingStolen: false,
+  activeCarLabel: 'BMW M5 CS',
+  currentStation: 'bass_phonk',
+  bassBoost: true,
+  activeTransport: 'car',
+  companionActive: true,
+  companionName: 'Maya Lin',
+  isBrokenDown: false,
+  hoodOpen: false,
+  trunkOpen: false,
+  canRepairAtHood: false,
 };
 
 export default function App() {
@@ -94,6 +153,14 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [webglError, setWebglError] = useState(false);
 
+  const [messages, setMessages] = useState<PhoneMessage[]>(INITIAL_PHONE_MESSAGES);
+  const [transactions, setTransactions] = useState<BankTransaction[]>([]);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [lastDailyBonusDay, setLastDailyBonusDay] = useState<number>(0);
+
+  const hudClockRef = useRef<string>(INITIAL_HUD.inGameClock);
+  hudClockRef.current = hud.inGameClock;
+
   // Persist save data to localStorage
   useEffect(() => {
     try {
@@ -104,11 +171,22 @@ export default function App() {
   }, [saveData]);
 
   // Ref-bridged callbacks so WebGL engine mounts once and never tears down
-  const handleEarnMoney = useCallback((amount: number) => {
+  const handleEarnMoney = useCallback((amount: number, reason = 'City Activity') => {
     setSaveData((prev) => ({
       ...prev,
-      money: prev.money + amount,
+      money: Math.max(0, prev.money + amount),
     }));
+    if (amount !== 0) {
+      setTransactions((prev) => [
+        {
+          id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          label: reason,
+          amount,
+          timeLabel: hudClockRef.current,
+        },
+        ...prev.slice(0, 14),
+      ]);
+    }
   }, []);
 
   const handleQuestComplete = useCallback((quest: QuestDefinition) => {
@@ -149,9 +227,9 @@ export default function App() {
       setActiveModal('quests');
     } else if (item.kind === 'kiosk') {
       engineRef.current?.refillKioskBoost();
-      setSaveData((prev) => ({ ...prev, money: prev.money + 250 }));
+      handleEarnMoney(250, 'Coffee Kiosk Bonus');
     } else if (item.kind === 'bench') {
-      engineRef.current?.showToast('Taking in the neon rain over Central Monument Park...');
+      engineRef.current?.showToast('Watching traffic & pedestrians across Veridia Plaza...');
     } else if (item.kind === 'briefcase') {
       setSaveData((prev) => ({
         ...prev,
@@ -160,6 +238,35 @@ export default function App() {
           : [...prev.collectedBriefcaseIds, item.id],
       }));
     }
+  }, [handleEarnMoney]);
+
+  const handleOpenModalFromEngine = useCallback(
+    (modal: 'garage' | 'dealership' | 'character' | 'restaurant' | 'fuel') => {
+      setActiveModal(modal);
+    },
+    [],
+  );
+
+  const handleTogglePhone = useCallback(() => {
+    setActiveModal((cur) => (cur === 'phone' ? null : 'phone'));
+  }, []);
+
+  const handlePhoneNotification = useCallback((sender: string, role: string, text: string) => {
+    setMessages((prev) => [
+      {
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        sender,
+        role,
+        text,
+        timeLabel: hudClockRef.current,
+        unread: true,
+      },
+      ...prev.slice(0, 18),
+    ]);
+  }, []);
+
+  const handleStationChangeFromEngine = useCallback((station: MusicStationId) => {
+    setSaveData((prev) => ({ ...prev, musicStation: station }));
   }, []);
 
   const callbacksRef = useRef({
@@ -167,12 +274,20 @@ export default function App() {
     handleQuestComplete,
     handleRecordStats,
     handleInteract,
+    handleOpenModalFromEngine,
+    handleStationChangeFromEngine,
+    handleTogglePhone,
+    handlePhoneNotification,
   });
   callbacksRef.current = {
     handleEarnMoney,
     handleQuestComplete,
     handleRecordStats,
     handleInteract,
+    handleOpenModalFromEngine,
+    handleStationChangeFromEngine,
+    handleTogglePhone,
+    handlePhoneNotification,
   };
 
   // Mount Three.js engine once
@@ -183,6 +298,8 @@ export default function App() {
     const initialSave = loadSaveData();
     const sound = new SoundEngine();
     sound.setMusicEnabled(initialSave.musicEnabled);
+    sound.setMusicStation(initialSave.musicStation);
+    sound.setBassBoost(initialSave.bassBoost);
     sound.setSfxEnabled(initialSave.sfxEnabled);
     soundRef.current = sound;
 
@@ -200,7 +317,7 @@ export default function App() {
         initialSave.collectedBriefcaseIds,
         {
           onHudUpdate: (snapshot) => setHud(snapshot),
-          onEarnMoney: (amt) => callbacksRef.current.handleEarnMoney(amt),
+          onEarnMoney: (amt, reason) => callbacksRef.current.handleEarnMoney(amt, reason),
           onInteract: (item) => callbacksRef.current.handleInteract(item),
           onQuestComplete: (q) => callbacksRef.current.handleQuestComplete(q),
           onQuestFail: () => {},
@@ -208,10 +325,16 @@ export default function App() {
           onPauseRequest: () => {
             setActiveModal((cur) => (cur ? null : 'pause'));
           },
+          onOpenModal: (m) => callbacksRef.current.handleOpenModalFromEngine(m),
+          onMusicStationChange: (st) => callbacksRef.current.handleStationChangeFromEngine(st),
+          onTogglePhone: () => callbacksRef.current.handleTogglePhone(),
+          onPhoneNotification: (s, r, t) => callbacksRef.current.handlePhoneNotification(s, r, t),
         },
         sound,
       );
       engine.setTransmissionMode(initialSave.transmissionMode);
+      engine.setMusicStation(initialSave.musicStation);
+      engine.setBassBoost(initialSave.bassBoost);
       engineRef.current = engine;
 
       return () => {
@@ -240,6 +363,7 @@ export default function App() {
     if (started) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' && (e.target as HTMLElement)?.tagName !== 'SELECT') {
+        soundRef.current?.unlock();
         setStarted(true);
       }
     };
@@ -250,14 +374,34 @@ export default function App() {
   const activeCar =
     saveData.ownedCars.find((c) => c.instanceId === saveData.activeCarInstanceId) ??
     saveData.ownedCars[0];
-  const activeCarName = CAR_CATALOG[activeCar.modelId].name;
 
   const handleToggleMusic = () => {
     soundRef.current?.unlock();
     const next = !saveData.musicEnabled;
     setSaveData((prev) => ({ ...prev, musicEnabled: next }));
     soundRef.current?.setMusicEnabled(next);
-    engineRef.current?.showToast(next ? 'Music: ON' : 'Music: OFF');
+    engineRef.current?.showToast(next ? 'Radio Music: ON' : 'Radio Music: OFF');
+  };
+
+  const handleStationChange = (station: MusicStationId) => {
+    soundRef.current?.unlock();
+    setSaveData((prev) => ({ ...prev, musicStation: station }));
+    engineRef.current?.setMusicStation(station);
+    engineRef.current?.showToast(`Radio: ${MUSIC_STATIONS[station].label}`);
+  };
+
+  const handleCycleStation = () => {
+    soundRef.current?.unlock();
+    const next = engineRef.current?.cycleMusicStation();
+    if (next) setSaveData((prev) => ({ ...prev, musicStation: next }));
+  };
+
+  const handleToggleBassBoost = () => {
+    soundRef.current?.unlock();
+    const next = !saveData.bassBoost;
+    setSaveData((prev) => ({ ...prev, bassBoost: next }));
+    engineRef.current?.setBassBoost(next);
+    engineRef.current?.showToast(`Bass Boost: ${next ? 'ON (+11dB Sub)' : 'OFF'}`);
   };
 
   const handleToggleSfx = () => {
@@ -307,9 +451,9 @@ export default function App() {
       upgrades: createDefaultUpgrades(modelId),
       mileageKm: 0,
     };
+    handleEarnMoney(-spec.price, `Bought ${spec.name}`);
     setSaveData((prev) => ({
       ...prev,
-      money: prev.money - spec.price,
       ownedCars: [...prev.ownedCars, newCar],
       activeCarInstanceId: newCar.instanceId,
     }));
@@ -329,9 +473,9 @@ export default function App() {
         ? remaining[0]
         : remaining.find((c) => c.instanceId === saveData.activeCarInstanceId) ?? remaining[0];
 
+    handleEarnMoney(resaleValue, `Sold ${CAR_CATALOG[target.modelId].name}`);
     setSaveData((prev) => ({
       ...prev,
-      money: prev.money + resaleValue,
       ownedCars: remaining,
       activeCarInstanceId: nextActive.instanceId,
     }));
@@ -344,9 +488,11 @@ export default function App() {
 
   const handleUpgradeCar = (instanceId: string, nextUpgrades: CarUpgrades, cost: number) => {
     if (saveData.money < cost) return;
+    if (cost > 0) {
+      handleEarnMoney(-cost, 'Garage Modification');
+    }
     setSaveData((prev) => ({
       ...prev,
-      money: prev.money - cost,
       ownedCars: prev.ownedCars.map((c) =>
         c.instanceId === instanceId ? { ...c, upgrades: nextUpgrades } : c,
       ),
@@ -373,12 +519,37 @@ export default function App() {
     engineRef.current?.updateCharacter(fresh.character);
     engineRef.current?.setWeather(fresh.weather);
     engineRef.current?.setTransmissionMode(fresh.transmissionMode);
+    engineRef.current?.setMusicStation(fresh.musicStation);
+    engineRef.current?.setBassBoost(fresh.bassBoost);
     soundRef.current?.setMusicEnabled(fresh.musicEnabled);
     soundRef.current?.setSfxEnabled(fresh.sfxEnabled);
     engineRef.current?.syncCollectedBriefcases([]);
     engineRef.current?.cancelQuest();
+    setMessages(INITIAL_PHONE_MESSAGES);
+    setTransactions([]);
+    setPhotos([]);
+    setLastDailyBonusDay(0);
     setActiveModal(null);
   };
+
+  const handleShowcaseFocus = useCallback((active: boolean, focus: ShowcaseFocus) => {
+    engineRef.current?.setShowcaseMode(active, focus);
+  }, []);
+
+  const handleBuyFood = (item: FoodMenuItem) => {
+    if (saveData.money < item.price) return;
+    engineRef.current?.buyFoodOrDrink(
+      item.name,
+      item.price,
+      item.hungerRestore,
+      item.thirstRestore,
+      item.healthRestore,
+      item.staminaRestore,
+      item.category === 'drink',
+    );
+  };
+
+  const unreadMessagesCount = messages.filter((m) => m.unread).length;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#07090e]">
@@ -408,7 +579,11 @@ export default function App() {
           weather={saveData.weather}
           onWeatherChange={handleWeatherChange}
           musicEnabled={saveData.musicEnabled}
+          musicStation={saveData.musicStation}
+          bassBoost={saveData.bassBoost}
           onToggleMusic={handleToggleMusic}
+          onStationChange={handleStationChange}
+          onToggleBassBoost={handleToggleBassBoost}
           sfxEnabled={saveData.sfxEnabled}
           onToggleSfx={handleToggleSfx}
           onStart={() => {
@@ -423,23 +598,25 @@ export default function App() {
         />
       )}
 
-      {started && (
+      {started && (activeModal === null || activeModal === 'phone') && (
         <GameHUD
           hud={hud}
           money={saveData.money}
           characterName={saveData.character.name || 'Alex Mercer'}
-          carName={activeCarName}
           musicEnabled={saveData.musicEnabled}
           sfxEnabled={saveData.sfxEnabled}
+          unreadMessages={unreadMessagesCount}
           onToggleExitCar={() => engineRef.current?.toggleExitOrEnterCar()}
           onRecallCar={() => engineRef.current?.recallCarNearby()}
           onOpenGarage={() => setActiveModal('garage')}
           onOpenDealership={() => setActiveModal('dealership')}
           onOpenCharacter={() => setActiveModal('character')}
           onOpenQuests={() => setActiveModal('quests')}
+          onOpenPhone={() => setActiveModal((cur) => (cur === 'phone' ? null : 'phone'))}
           onCancelQuest={() => engineRef.current?.cancelQuest()}
           onCycleWeather={handleCycleWeather}
           onCycleCamera={() => engineRef.current?.cycleCamera()}
+          onCycleWalkingCamera={() => engineRef.current?.cycleWalkingCamera()}
           onCycleInsideAngle={() => engineRef.current?.cycleInsideAngle()}
           onSelectCamera={(mode) => engineRef.current?.setCameraMode(mode)}
           onToggleInsideCar={() => engineRef.current?.toggleInsideCar()}
@@ -447,32 +624,78 @@ export default function App() {
           onShiftUp={() => engineRef.current?.shiftUp()}
           onShiftDown={() => engineRef.current?.shiftDown()}
           onToggleHeadlights={() => engineRef.current?.toggleHeadlights()}
+          onToggleHood={() => engineRef.current?.toggleHood()}
+          onToggleTrunk={() => engineRef.current?.toggleTrunk()}
+          onCallMechanic={() => engineRef.current?.callMechanic()}
+          onUseJerryCan={() => engineRef.current?.useJerryCan()}
+          onTriggerExhaustBlast={() => engineRef.current?.triggerExhaustFireBlast(1.1)}
+          onToggleRoofPeek={() => engineRef.current?.toggleRoofPeek()}
           onToggleMusic={handleToggleMusic}
+          onCycleStation={handleCycleStation}
+          onToggleBassBoost={handleToggleBassBoost}
           onToggleSfx={handleToggleSfx}
+          onToggleCompanion={() => engineRef.current?.toggleCompanion()}
+          onSelectWeapon={(w) => engineRef.current?.selectWeapon(w)}
+          onFireWeapon={() => engineRef.current?.fireActiveWeapon()}
           onPause={() => setActiveModal('pause')}
-          onTriggerInteract={() => {
-            if (hud.nearestInteractable) {
-              if (hud.nearestInteractable.kind === 'briefcase') {
-                if (hud.mode === 'driving') {
-                  engineRef.current?.showToast('Exit your vehicle (F) to pick up the cash briefcase!');
-                } else {
-                  const reward = hud.nearestInteractable.reward ?? 2500;
-                  handleEarnMoney(reward);
-                  handleInteract(hud.nearestInteractable);
-                  engineRef.current?.syncCollectedBriefcases([
-                    ...saveData.collectedBriefcaseIds,
-                    hud.nearestInteractable.id,
-                  ]);
-                  soundRef.current?.playRewardChime();
-                  engineRef.current?.showToast(
-                    `Collected ${hud.nearestInteractable.label}: +$${reward.toLocaleString()}!`,
-                  );
-                }
-              } else {
-                handleInteract(hud.nearestInteractable);
-              }
-            }
+          onTriggerInteract={() => engineRef.current?.triggerNearestInteractable()}
+        />
+      )}
+
+      {activeModal === 'phone' && (
+        <PhoneModal
+          hud={hud}
+          money={saveData.money}
+          messages={messages}
+          transactions={transactions}
+          photos={photos}
+          dailyBonusClaimedToday={lastDailyBonusDay === hud.inGameDay}
+          musicEnabled={saveData.musicEnabled}
+          onClaimDailyBonus={() => {
+            if (lastDailyBonusDay === hud.inGameDay) return;
+            setLastDailyBonusDay(hud.inGameDay);
+            handleEarnMoney(500, `Day ${hud.inGameDay} Direct Deposit`);
+            soundRef.current?.playRewardChime();
+            engineRef.current?.showToast(`Claimed Day ${hud.inGameDay} Direct Deposit (+$500)!`);
           }}
+          onMarkMessagesRead={() => {
+            setMessages((prev) => prev.map((m) => ({ ...m, unread: false })));
+          }}
+          onSendQuickReply={(sender, replyText) => {
+            handlePhoneNotification('You -> ' + sender, 'Sent SMS', replyText);
+            engineRef.current?.showToast(`Texted ${sender}`);
+          }}
+          onDeliveryOrder={(order) => engineRef.current?.deliverOrderFromPhone(order)}
+          onCallMechanic={() => engineRef.current?.callMechanic()}
+          onToggleCompanion={() => engineRef.current?.toggleCompanion()}
+          onSetWaypoint={(x, z, label) => {
+            engineRef.current?.setWaypoint(x, z, label);
+            setActiveModal(null);
+          }}
+          onStationChange={handleStationChange}
+          onToggleMusic={handleToggleMusic}
+          onToggleBassBoost={handleToggleBassBoost}
+          onCapturePhoto={() => {
+            const url = engineRef.current?.captureViewportPhoto();
+            if (url) setPhotos((prev) => [url, ...prev.slice(0, 9)]);
+          }}
+          onDeletePhoto={(idx) => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+          onAdvanceTime={(h) => engineRef.current?.advanceTimeHours(h)}
+          onCycleWeather={handleCycleWeather}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {(activeModal === 'restaurant' || activeModal === 'fuel') && (
+        <ServiceModal
+          mode={activeModal}
+          money={saveData.money}
+          hud={hud}
+          onBuyFood={handleBuyFood}
+          onRefuelFull={(cost) => engineRef.current?.refuelAtStation(cost)}
+          onBuyJerryCan={() => engineRef.current?.buyJerryCan()}
+          onUseJerryCan={() => engineRef.current?.useJerryCan()}
+          onClose={() => setActiveModal(null)}
         />
       )}
 
@@ -486,6 +709,11 @@ export default function App() {
           onBuyCar={handleBuyCar}
           onSellCar={handleSellCar}
           onUpgradeCar={handleUpgradeCar}
+          onSetShowcaseFocus={handleShowcaseFocus}
+          onTestExhaustBlast={() => {
+            soundRef.current?.unlock();
+            engineRef.current?.triggerExhaustFireBlast(1.25);
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}
@@ -513,6 +741,8 @@ export default function App() {
         <PauseModal
           saveData={saveData}
           onToggleMusic={handleToggleMusic}
+          onStationChange={handleStationChange}
+          onToggleBassBoost={handleToggleBassBoost}
           onToggleSfx={handleToggleSfx}
           onTransmissionChange={handleTransmissionChange}
           onWeatherChange={handleWeatherChange}

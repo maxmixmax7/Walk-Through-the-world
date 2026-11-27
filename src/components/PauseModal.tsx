@@ -1,11 +1,13 @@
 import React from 'react';
-import { Music, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
-import { PlayerSaveData, TransmissionMode, WeatherType } from '../types/game';
-import { WEATHER_PRESETS } from '../data/catalog';
+import { Music, Radio, RotateCcw, Volume2, VolumeX, X } from 'lucide-react';
+import { MusicStationId, PlayerSaveData, TransmissionMode, WeatherType } from '../types/game';
+import { MUSIC_STATIONS, WEATHER_PRESETS } from '../data/catalog';
 
 interface PauseModalProps {
   saveData: PlayerSaveData;
   onToggleMusic: () => void;
+  onStationChange: (station: MusicStationId) => void;
+  onToggleBassBoost: () => void;
   onToggleSfx: () => void;
   onTransmissionChange: (mode: TransmissionMode) => void;
   onWeatherChange: (w: WeatherType) => void;
@@ -16,6 +18,8 @@ interface PauseModalProps {
 export const PauseModal: React.FC<PauseModalProps> = ({
   saveData,
   onToggleMusic,
+  onStationChange,
+  onToggleBassBoost,
   onToggleSfx,
   onTransmissionChange,
   onWeatherChange,
@@ -58,7 +62,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </div>
         </div>
 
-        {/* Transmission, Weather & Audio */}
+        {/* Transmission, Weather, Radio & Audio */}
         <div className="mt-5 space-y-4">
           <div>
             <div className="text-xs font-medium text-slate-300 mb-2">Gearbox Transmission</div>
@@ -86,7 +90,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </div>
 
           <div>
-            <div className="text-xs font-medium text-slate-300 mb-2">City Weather &amp; Atmosphere</div>
+            <div className="text-xs font-medium text-slate-300 mb-2">City Weather &amp; Time of Day</div>
             <div className="grid grid-cols-2 gap-2">
               {(Object.keys(WEATHER_PRESETS) as WeatherType[]).map((wk) => (
                 <button
@@ -100,6 +104,42 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   }`}
                 >
                   {WEATHER_PRESETS[wk].label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs font-medium text-slate-300 mb-2">
+              <span className="flex items-center gap-1.5">
+                <Radio className="w-3.5 h-3.5 text-sky-400" /> Radio Station
+              </span>
+              <button
+                type="button"
+                onClick={onToggleBassBoost}
+                className={`px-2 py-0.5 rounded text-[11px] font-bold border cursor-pointer ${
+                  saveData.bassBoost
+                    ? 'border-amber-400 text-amber-300 bg-amber-400/15'
+                    : 'border-white/10 text-slate-400 bg-[#080b12]'
+                }`}
+              >
+                Bass Boost {saveData.bassBoost ? 'ON' : 'OFF'}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(Object.keys(MUSIC_STATIONS) as MusicStationId[]).map((sk) => (
+                <button
+                  key={sk}
+                  type="button"
+                  onClick={() => onStationChange(sk)}
+                  className={`px-3 py-2 rounded-lg text-xs text-left border cursor-pointer ${
+                    saveData.musicStation === sk
+                      ? 'bg-sky-500 text-slate-950 border-sky-500 font-bold'
+                      : 'bg-[#080b12] text-slate-300 border-white/10 hover:border-white/25'
+                  }`}
+                >
+                  <div>{MUSIC_STATIONS[sk].label}</div>
+                  <div className="text-[10px] opacity-75">{MUSIC_STATIONS[sk].genre}</div>
                 </button>
               ))}
             </div>
@@ -144,48 +184,39 @@ export const PauseModal: React.FC<PauseModalProps> = ({
         <div className="mt-5 p-3.5 rounded-lg bg-[#080b12] border border-white/10 text-xs text-slate-300 space-y-1.5">
           <div className="font-semibold text-white mb-1">Controls</div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Drive / Walk</span>
+            <span className="text-slate-400">Drive / Walk / Heli Fly</span>
             <span className="font-mono-hud">W A S D / Arrows</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Handbrake Drift / Jump</span>
-            <span className="font-mono-hud">Space</span>
+            <span className="text-slate-400">Drift / Jump / Heli Ascend</span>
+            <span className="font-mono-hud">Space (Q Descend)</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Toggle Auto / Manual Gears</span>
-            <span className="font-mono-hud">G</span>
+            <span className="text-slate-400">Auto/Manual &amp; Gears</span>
+            <span className="font-mono-hud">G · Z / X</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Manual Shift Down / Up</span>
-            <span className="font-mono-hud">Z / X (or [ / ])</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-400">Nitro Boost / Sprint</span>
-            <span className="font-mono-hud">Shift</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-400">Exit / Enter Vehicle</span>
+            <span className="text-slate-400">Exit/Enter Car, Bike, Heli, Hijack</span>
             <span className="font-mono-hud">F</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">Interact with Shops / Briefcases</span>
+            <span className="text-slate-400">Open Front Hood / Rear Trunk</span>
+            <span className="font-mono-hud">O / P</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-400">Weapons (Fists / Pistol / SMG)</span>
+            <span className="font-mono-hud">1 / 2 / 3 · Click or J</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-400">Interact / Fix Hood / Interiors</span>
             <span className="font-mono-hud">E</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-slate-400">All Cameras / Inside Angles</span>
-            <span className="font-mono-hud">C / B (Mouse Drag Look)</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-400">Weather / Headlights / Horn</span>
-            <span className="font-mono-hud">V / L / H</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-slate-400">Gamepad Controller</span>
-            <span className="font-mono-hud">Triggers, Sticks, A/B/X/Y, LB/RB</span>
+            <span className="text-slate-400">Companion Maya / Radio / Weather</span>
+            <span className="font-mono-hud">K / M / V</span>
           </div>
         </div>
 
-        {/* Actions */}
         <div className="mt-6 flex items-center justify-between gap-3">
           <button
             type="button"

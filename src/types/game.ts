@@ -6,8 +6,23 @@ export type CarModelId =
   | 'lambo_huracan_sto';
 
 export type PaintFinishType = 'metallic' | 'matte' | 'pearl';
-export type RimStyle = 'm_sport' | 'mesh' | 'deep_dish' | 'turbofan';
-export type WeatherType = 'clear_dusk' | 'heavy_fog' | 'rainstorm' | 'midnight_downpour';
+export type RimStyle =
+  | 'm_sport'
+  | 'mesh'
+  | 'deep_dish'
+  | 'turbofan'
+  | 'forged_star'
+  | 'bronze_concave';
+export type ExhaustFlameColor = 'amber' | 'blue' | 'violet';
+export type TireSmokeColor = 'white' | 'blue' | 'crimson' | 'emerald';
+export type WeatherType =
+  | 'sunny_morning'
+  | 'golden_afternoon'
+  | 'overcast_breeze'
+  | 'clear_dusk'
+  | 'heavy_fog'
+  | 'rainstorm'
+  | 'midnight_downpour';
 export type CameraMode =
   | 'chase'
   | 'drift'
@@ -19,6 +34,9 @@ export type CameraMode =
   | 'bumper'
   | 'cinematic';
 export type TransmissionMode = 'auto' | 'manual';
+export type MusicStationId = 'bass_phonk' | 'synthwave' | 'lofi_rain' | 'euro_track';
+export type InteriorId = 'hospital' | 'house' | 'garage' | 'dealership';
+export type WeaponId = 'unarmed' | 'pistol' | 'smg';
 
 export interface CarUpgrades {
   engineLevel: number; // 0..3
@@ -26,6 +44,10 @@ export interface CarUpgrades {
   suspensionLevel: number; // 0..2 (0=Street, 1=Sport, 2=Pro Drift)
   tiresLevel: number; // 0..2 (0=Street, 1=Semi-Slick, 2=Drift Compound)
   brakesLevel: number; // 0..2
+  exhaustLevel?: number; // 0=Dual Street, 1=Quad Titanium, 2=Flame Straight-Pipe
+  exhaustFlameColor?: ExhaustFlameColor;
+  tireSmokeColor?: TireSmokeColor;
+  carbonHood?: boolean;
   aeroKit: boolean;
   paintColor: string;
   paintFinish: PaintFinishType;
@@ -78,7 +100,18 @@ export interface CharacterConfig {
   hasBackpack: boolean;
 }
 
-export type QuestType = 'checkpoint_race' | 'drift_zone' | 'courier_foot' | 'speed_trap' | 'scavenger';
+export type QuestType =
+  | 'checkpoint_race'
+  | 'drift_zone'
+  | 'courier_foot'
+  | 'speed_trap'
+  | 'scavenger'
+  | 'heist_escape'
+  | 'bounty_hunt'
+  | 'heli_airlift'
+  | 'stunt_jump'
+  | 'mechanic_rush'
+  | 'carjack_delivery';
 
 export interface QuestDefinition {
   id: string;
@@ -92,7 +125,8 @@ export interface QuestDefinition {
   timeLimitSec: number;
   targetScore?: number;
   targetSpeedKmh?: number;
-  checkpoints: Array<{ x: number; z: number; label?: string }>;
+  targetCount?: number;
+  checkpoints: Array<{ x: number; z: number; y?: number; label?: string }>;
 }
 
 export type InteractableKind =
@@ -102,7 +136,17 @@ export type InteractableKind =
   | 'kiosk'
   | 'quest_board'
   | 'briefcase'
-  | 'bench';
+  | 'bench'
+  | 'hospital'
+  | 'house'
+  | 'police_hq'
+  | 'gas_station'
+  | 'restaurant'
+  | 'water_cooler'
+  | 'rooftop_access'
+  | 'interior_exit'
+  | 'npc'
+  | 'stranded_car';
 
 export interface WorldInteractable {
   id: string;
@@ -111,8 +155,13 @@ export interface WorldInteractable {
   sublabel: string;
   x: number;
   z: number;
+  y?: number;
   radius: number;
   reward?: number;
+  interiorId?: InteriorId;
+  targetY?: number;
+  targetX?: number;
+  targetZ?: number;
 }
 
 export interface ActiveQuestState {
@@ -126,14 +175,50 @@ export interface ActiveQuestState {
   targetValue: number;
   targetX: number;
   targetZ: number;
+  hintLabel?: string;
 }
 
 export interface RadarBlip {
   x: number;
   z: number;
-  kind: 'garage' | 'dealership' | 'tailor' | 'kiosk' | 'quest' | 'briefcase' | 'car' | 'target';
+  kind:
+    | 'garage'
+    | 'dealership'
+    | 'tailor'
+    | 'kiosk'
+    | 'quest'
+    | 'briefcase'
+    | 'car'
+    | 'target'
+    | 'hospital'
+    | 'house'
+    | 'police'
+    | 'bike'
+    | 'heli'
+    | 'fuel'
+    | 'food'
+    | 'water'
+    | 'roof';
   label?: string;
 }
+
+export interface PhoneMessage {
+  id: string;
+  sender: string;
+  role: string;
+  text: string;
+  timeLabel: string;
+  unread?: boolean;
+}
+
+export interface BankTransaction {
+  id: string;
+  label: string;
+  amount: number;
+  timeLabel: string;
+}
+
+export type WalkingCameraMode = 'third_person' | 'wide_orbit' | 'first_person';
 
 export interface HudSnapshot {
   mode: 'driving' | 'walking';
@@ -143,6 +228,9 @@ export interface HudSnapshot {
   transmissionMode: TransmissionMode;
   revLimiter: boolean;
   nitro: number; // 0..100
+  fuel: number; // 0..100
+  outOfFuel: boolean;
+  jerryCans: number;
   isDrifting: boolean;
   driftAngleDeg: number;
   driftComboScore: number;
@@ -150,12 +238,15 @@ export interface HudSnapshot {
   headlightsOn: boolean;
   weather: WeatherType;
   cameraMode: CameraMode;
+  walkingCameraMode: WalkingCameraMode;
   playerX: number;
+  playerY: number;
   playerZ: number;
   playerYaw: number;
   carX: number;
   carZ: number;
   carYaw: number;
+  cityName: string;
   districtName: string;
   nearestInteractable: WorldInteractable | null;
   canEnterCar: boolean;
@@ -163,6 +254,35 @@ export interface HudSnapshot {
   radarBlips: RadarBlip[];
   toastMessage: string | null;
   stamina: number; // 0..100 for sprint on foot
+  playerHealth: number; // 0..100
+  hunger: number; // 0..100
+  thirst: number; // 0..100
+  playerHurtFlash: boolean;
+  arrestProgress: number; // 0..100 when police are actively arresting player
+  detachedPartsCount: number;
+  isPeekingRoof: boolean;
+  onRooftop: boolean;
+  inGameClock: string;
+  inGameDay: number;
+  wantedStars: number; // 0..3
+  wantedEvadePct: number; // 0..100 progress to losing cops
+  insideBuilding: InteriorId | null;
+  npcDialogue: { speaker: string; text: string } | null;
+  isAirborne: boolean;
+  vehicleHealth: number; // 0..100
+  activeWeapon: WeaponId;
+  canHijackLabel: string | null;
+  isDrivingStolen: boolean;
+  activeCarLabel: string;
+  currentStation: MusicStationId;
+  bassBoost: boolean;
+  activeTransport: 'car' | 'bike' | 'heli';
+  companionActive: boolean;
+  companionName: string;
+  isBrokenDown: boolean;
+  hoodOpen: boolean;
+  trunkOpen: boolean;
+  canRepairAtHood: boolean;
 }
 
 export interface PlayerSaveData {
@@ -178,5 +298,8 @@ export interface PlayerSaveData {
   weather: WeatherType;
   transmissionMode: TransmissionMode;
   musicEnabled: boolean;
+  musicStation: MusicStationId;
+  bassBoost: boolean;
   sfxEnabled: boolean;
 }
+
